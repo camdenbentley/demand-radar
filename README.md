@@ -152,6 +152,33 @@ The extracted phrases are normalized and compared using token overlap, containme
 
 A cluster's score is its highest signal score plus `8 × log2(number of distinct authors)`, with the bonus capped at 30. Posts without authors count individually. Lexical clustering can miss requests that describe the same need with different words; use `--no-cluster` to see individual signals.
 
+## Tracking demand over time
+
+Save each run as JSON and compare later runs to see how demand changes:
+
+```sh
+demand-radar examples/previous-week.jsonl -f json -o previous.json
+demand-radar examples/discussions.jsonl --compare previous.json -f markdown -o changes.md --save-report latest.json
+
+# Show only opportunities that are new, growing, changed or no longer seen
+demand-radar examples/discussions.jsonl --compare previous.json --only-changes
+
+# Replace a rolling snapshot after comparing against it
+demand-radar examples/discussions.jsonl --compare latest.json --save-report latest.json
+```
+
+Opportunities are matched first by shared source and post IDs, then by similar wording. The similarity threshold is `--similarity`. Cluster IDs can change between runs, so matching does not depend on them. Each opportunity is matched at most once; merged or split opportunities may therefore appear as new or not seen.
+
+- **New:** no matching opportunity in the previous report.
+- **Growing:** additional posts that were absent from the whole previous report, or more agreement replies.
+- **Changed:** posts moved between opportunities or disappeared, or agreement replies decreased.
+- **Unchanged:** the same posts and agreement count. Score changes, including recency decay, are still shown but do not by themselves change the status.
+- **Not seen:** an opportunity from the previous report that is absent now. It may have fallen outside the date window or been ranked below `--limit`; this does not mean the need was solved.
+
+Use the same sources and filters for both runs and a high `--limit` (the default is 20). Warnings report truncated reports. JSON output adds a `comparison` object and a `change` field to each opportunity. CSV adds `change` and `score_delta` columns and includes previous opportunities that are not seen now.
+
+`--save-report FILE` saves the current report as JSON regardless of `--format`, and writes it atomically. The previous report is otherwise protected from being overwritten. If online collection reports warnings, the snapshot is not replaced. `--only-changes` does not remove unchanged opportunities from the saved snapshot.
+
 ## Online sources and caching
 
 By default, online searches use six demand phrases. `--query` searches for a topic instead and keeps posts containing all of its words. `--phrase` replaces the default search phrases. Hacker News uses the public [Algolia API](https://hn.algolia.com/api). Reddit uses public search and comment JSON endpoints.
@@ -177,6 +204,9 @@ Responses are cached for 24 hours in `$XDG_CACHE_HOME/demand-radar` (if XDG_CACH
 | `-f, --format FORMAT` | `table` (default), `markdown` (or `md`), `json`, or `csv`. |
 | `-o, --output FILE` | Write the report to a file. Refuses to overwrite an input file. |
 | `--save-items FILE` | Save collected items as normalized JSONL. Write the report to a file with `--output` if you send saved items to stdout. |
+| `--compare FILE` | Compare with a previous JSON report. |
+| `--save-report FILE` | Save the current report as JSON; can replace the same file used by `--compare`. |
+| `--only-changes` | With `--compare`, hide unchanged opportunities (table, Markdown and CSV). |
 | `--min-score N` | Minimum score of each individual signal; default 0. |
 | `--since WHEN` | `24h`, `7d`, `2w`, or an ISO date. Excludes undated items and warns. Without this option, Reddit searches default to the past month and HN has no date restriction. |
 | `-n, --limit N` | Maximum opportunities displayed; default 20. |

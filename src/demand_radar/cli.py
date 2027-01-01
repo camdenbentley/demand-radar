@@ -5,11 +5,13 @@ import json
 import math
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import List, Optional
 
 from . import __version__
 from .analysis import deduplicate, run
+from .compare import compare_reports, load_report, visible_report
 from .detect import CATEGORIES, PATTERNS
 from .fetch import DEFAULT_USER_AGENT, Client, Collector, default_cache_dir, normalize_subreddit
 from .local import load
@@ -96,6 +98,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--delay", type=nonnegative_float, help="minimum seconds between requests to the same host (default: Reddit 1.0, HN 0.3)")
     p.add_argument("--timeout", type=nonnegative_float, default=20.0, help="HTTP timeout in seconds (default: 20)")
     p.add_argument("--user-agent", type=nonempty, help="custom HTTP User-Agent (or set DEMAND_RADAR_USER_AGENT)")
+    p.add_argument("--compare", metavar="FILE", help="compare with a previous JSON report to show new, growing, changed and unseen opportunities")
+    p.add_argument("--save-report", metavar="FILE", help="save the current report as JSON for a later --compare; may use the same file as --compare")
+    p.add_argument("--only-changes", action="store_true", help="with --compare, hide unchanged opportunities in table, Markdown or CSV output")
     p.add_argument("--list-patterns", action="store_true", help="list detection patterns and exit")
     return p
 
@@ -120,8 +125,31 @@ def export_items(items: List[Item]) -> str:
     return "".join(line + "\n" for line in lines)
 
 
+def same_path(a: str, b: str) -> bool:
+    pa, pb = Path(a), Path(b)
+    if pa.resolve() == pb.resolve():
+        return True
+    try:
+        return pa.exists() and pb.exists() and os.path.samefile(str(pa), str(pb))
+    except OSError:
+        return False
+
+
+def write_snapshot(path: str, content: str) -> None:
+    target = Path(path)
+    temp = None
+    try:
+        fd, temp = tempfile.mkstemp(prefix=".demand-report-", suffix=".tmp", dir=str(target.parent))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(temp, str(target))
+    finally:
+        if temp and os.path.exists(temp):
+            os.unlink(temp)
+
+
 def check_destinations(args: argparse.Namespace) -> None:
-    destinations = [d for d in (args.output, args.save_items) if d and d != "-"]
+    destinations = [d for d in (args.output, args.save_items, args.save_report) if d and d != "-"]
     resolved = [Path(d).resolve() for d in destinations]
     inputs = {Path(f).resolve() for f in args.files if f != "-"}
     for dest in resolved:
@@ -134,7 +162,15 @@ def check_destinations(args: argparse.Namespace) -> None:
             except OSError:
                 pass
     if len(resolved) != len(set(resolved)):
+        if args.save_report:
+            raise InputError("--output, --save-items and --save-report must use different files")
         raise InputError("--output and --save-items must use different files")
+    if args.save_report == "-":
+        raise InputError("--save-report requires a file; use --format json for JSON on stdout")
+    if args.compare:
+        for dest in (args.output, args.save_items):
+            if dest and dest != "-" and same_path(dest, args.compare):
+                raise InputError("output file would overwrite the previous report: %s (use --save-report to replace it)" % dest)
     if args.save_items == "-" and (not args.output or args.output == "-"):
         raise InputError("--save-items - requires --output FILE for the report")
 
@@ -156,6 +192,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.files.count("-") > 1:
             raise InputError("stdin can only be read once")
         check_destinations(args)
+        if args.only_changes and not args.compare:
+            raise InputError("--only-changes requires --compare FILE")
+        if args.only_changes and args.format == "json":
+            raise InputError("--only-changes supports table, markdown and csv; JSON keeps the complete report")
+        previous = load_report(args.compare) if args.compare is not None else None
         subreddits: List[str] = []
         for value in args.subreddit:
             for part in value.split(","):
@@ -238,14 +279,26 @@ def main(argv: Optional[List[str]] = None) -> int:
             warnings.append(message)
             print("warning: " + message, file=sys.stderr)
         report["warnings"] = warnings
+        snapshot = render(report, "json") if args.save_report else ""
+        if previous is not None:
+            report = compare_reports(previous, report, args.similarity)
+            for message in report["comparison"]["warnings"]:
+                print("warning: " + message, file=sys.stderr)
+        if args.save_report and (failed or (sources and collector.warnings)):
+            raise InputError(
+                "online collection reported warnings; --save-report was not written. "
+                "Retry, or run without --save-report to inspect partial results"
+            )
 
-        rendered = render(report, args.format)
+        rendered = render(visible_report(report) if args.only_changes else report, args.format)
         if args.save_items:
             saved = export_items(items)
             if args.save_items == "-":
                 sys.stdout.write(saved)
             else:
                 Path(args.save_items).write_text(saved, encoding="utf-8")
+        if args.save_report:
+            write_snapshot(args.save_report, snapshot)
         if args.output and args.output != "-":
             with open(args.output, "w", encoding="utf-8", newline="") as f:
                 f.write(rendered)

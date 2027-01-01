@@ -35,6 +35,8 @@ def table(report: Dict[str, Any], width: int = 0) -> str:
     clusters = report["clusters"]
     stats = report["stats"]
     if not clusters:
+        if report.get("comparison", {}).get("only_changes"):
+            return "No changed opportunities to show.\n"
         return "No demand signals found (%d items scanned).\n" % stats["items"]
     width = width or shutil.get_terminal_size((120, 24)).columns
     width = max(70, min(width, 160))
@@ -85,7 +87,8 @@ def markdown(report: Dict[str, Any]) -> str:
         "",
     ]
     if not report["clusters"]:
-        out.extend(["No demand signals found.", ""])
+        message = "No changed opportunities to show." if report.get("comparison", {}).get("only_changes") else "No demand signals found."
+        out.extend([message, ""])
     else:
         out.extend([
             "| # | Opportunity | Score | Posts | Agreement replies |",
@@ -139,6 +142,8 @@ def csv_report(report: Dict[str, Any]) -> str:
         "item_id", "signal_score", "categories", "source", "created_at",
         "agreements", "url", "quote",
     ]
+    if report.get("comparison"):
+        fields.extend(["change", "score_delta"])
     writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     for c in report["clusters"]:
@@ -158,11 +163,102 @@ def csv_report(report: Dict[str, Any]) -> str:
                 "url": s["url"],
                 "quote": s["quote"],
             }
+            if report.get("comparison"):
+                change = c.get("change", {})
+                row["change"] = change.get("status", "")
+                delta = change.get("score_delta")
+                row["score_delta"] = "" if delta is None else delta
             writer.writerow({k: spreadsheet_safe(v) for k, v in row.items()})
+    if report.get("comparison"):
+        for e in report["comparison"]["opportunities"]:
+            if e["status"] == "not_seen":
+                s = e["removed_signals"][0] if e["removed_signals"] else {}
+                row = {
+                    "cluster_id": e["previous_cluster_id"],
+                    "opportunity": e["title"],
+                    "cluster_score": e["previous_score"],
+                    "cluster_posts": e["previous_count"],
+                    "item_id": s.get("id", ""),
+                    "source": s.get("source", ""),
+                    "url": s.get("url", ""),
+                    "quote": s.get("quote", ""),
+                    "change": "not_seen",
+                    "score_delta": "",
+                }
+                writer.writerow({k: spreadsheet_safe(v) for k, v in row.items()})
     return stream.getvalue()
 
 
+STATUS_LABELS = {
+    "new": "New",
+    "growing": "Growing",
+    "changed": "Changed",
+    "unchanged": "Unchanged",
+    "not_seen": "Not seen",
+}
+
+
+def comparison_text(report: Dict[str, Any], markdown_output: bool = False) -> str:
+    comparison = report.get("comparison")
+    if not comparison:
+        return ""
+    escape = md if markdown_output else terminal
+    summary = comparison["summary"]
+    out = [
+        "## Changes since previous report" if markdown_output else "Changes since previous report",
+        "",
+        "Previous: %s; current: %s." % (escape(comparison["previous_generated_at"]), escape(comparison["current_generated_at"])),
+        "",
+    ]
+    out.append(", ".join("%d %s" % (summary.get(k, 0), label.lower()) for k, label in STATUS_LABELS.items()) + ".")
+    out.append("")
+    entries = comparison["opportunities"]
+    if not entries:
+        out.extend(["No changes to show." if comparison.get("only_changes") else "No opportunities in either report.", ""])
+    elif markdown_output:
+        out.extend([
+            "| Change | Opportunity | Score | Score change | New posts |",
+            "|---|---|---:|---:|---:|",
+        ])
+        for e in entries:
+            out.append("| %s | %s | %s | %s | %d |" % (
+                STATUS_LABELS[e["status"]], md(e["title"]),
+                "%.1f" % e["score"] if e["score"] is not None else "-",
+                "%+.1f" % e["score_delta"] if e["score_delta"] is not None else "-",
+                len(e["new_signals"]),
+            ))
+        out.append("")
+    else:
+        for e in entries:
+            delta = " (score %+.1f)" % e["score_delta"] if e["score_delta"] is not None else ""
+            out.append("- %s: %s%s; new posts: %d" % (
+                STATUS_LABELS[e["status"]], shorten(terminal(e["title"]), 120), delta, len(e["new_signals"])
+            ))
+            if e["status"] == "not_seen" and e.get("url"):
+                out.append("  " + terminal(e["url"]))
+        out.append("")
+    if markdown_output:
+        for e in entries:
+            if e["status"] == "not_seen" and e.get("url"):
+                out.append("- Previously seen: %s · %s" % (md(e["title"]), link(e["url"])))
+        if any(e["status"] == "not_seen" and e.get("url") for e in entries):
+            out.append("")
+    if summary.get("not_seen"):
+        out.extend(["Not seen means absent from the current report, not necessarily resolved.", ""])
+    for warning in comparison.get("warnings", []):
+        out.append(("> Warning: " if markdown_output else "Warning: ") + escape(warning))
+    if comparison.get("warnings"):
+        out.append("")
+    return "\n".join(out) + "\n"
+
+
 def render(report: Dict[str, Any], fmt: str) -> str:
+    if report.get("comparison") and fmt in ("table", "markdown", "md"):
+        if fmt == "table":
+            return comparison_text(report) + table(report)
+        base = markdown(report)
+        head, sep, rest = base.partition("\n\n")
+        return head + sep + comparison_text(report, True) + rest if sep else base + "\n" + comparison_text(report, True)
     if fmt == "table":
         return table(report)
     if fmt in ("markdown", "md"):
