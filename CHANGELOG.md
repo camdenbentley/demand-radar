@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 0.2.0 - 2026-12-31
+
+- Add optional application-only Reddit OAuth through `--reddit-oauth`.
 
 - Add optional Spanish, French, German and Portuguese detection, and custom pattern configuration with `--patterns`.
 

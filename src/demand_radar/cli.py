@@ -16,6 +16,7 @@ from .detect import CATEGORIES, PATTERNS
 from .detector import load_detector
 from .fetch import DEFAULT_USER_AGENT, Client, Collector, default_cache_dir, normalize_subreddit
 from .local import load
+from .oauth import RedditOAuth
 from .models import InputError, Item, parse_date, parse_since
 from .report import render
 
@@ -104,6 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--only-changes", action="store_true", help="with --compare, hide unchanged opportunities in table, Markdown or CSV output")
     p.add_argument("-l", "--language", action="append", default=[], metavar="LANG", help="detection languages: en, es, fr, de, pt, or all; repeatable or comma-separated (default: en)")
     p.add_argument("--patterns", metavar="FILE", help="JSON file with custom detection patterns, disabled patterns and exclusions")
+    p.add_argument("--reddit-oauth", action="store_true", help="use Reddit's authenticated API with REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET")
     p.add_argument("--list-patterns", action="store_true", help="list detection patterns and exit")
     return p
 
@@ -229,6 +231,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         if subreddits and sources and "reddit" not in sources:
             raise InputError("--subreddit requires the reddit source when an online source is selected")
 
+        reddit_auth = None
+        if args.reddit_oauth:
+            if "reddit" not in sources:
+                raise InputError("--reddit-oauth requires --source reddit, --source all, or --subreddit selecting Reddit")
+            reddit_auth = RedditOAuth.from_env(offline=args.offline)
+
         items: List[Item] = []
         for path in args.files:
             items.extend(load(path, args.input_format))
@@ -248,6 +256,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 delay=args.delay,
                 user_agent=user_agent,
                 timeout=args.timeout,
+                reddit_auth=reddit_auth,
             )
             phrases = args.phrase
             if detector is not None and not phrases:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "demand-radar"
-version = "0.1.0"
+version = "0.2.0"
 description = "Find and rank unmet tool and product demand in Hacker News, Reddit, and local discussion exports."
 readme = "README.md"
 license = { text = "MIT" }

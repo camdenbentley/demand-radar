@@ -73,7 +73,9 @@ class Client:
         clock: Callable[[], float] = time.time,
         opener: Optional[Callable[..., Any]] = None,
         warn: Optional[Callable[[str], None]] = None,
+        reddit_auth: Optional[Any] = None,
     ):
+        self.reddit_auth = reddit_auth
         self.cache_dir = Path(cache_dir) if cache_dir is not None else default_cache_dir()
         self.ttl = ttl
         self.use_cache = use_cache
@@ -142,7 +144,16 @@ class Client:
             self.sleep(wait)
         self.last_request[host] = self.clock()
 
+    def open_secure(self, request: urllib.request.Request) -> Any:
+        from .oauth import secure_open
+        if self.opener is urllib.request.urlopen:
+            return secure_open(request, timeout=self.timeout)
+        return self.opener(request, timeout=self.timeout)
+
     def get(self, url: str) -> Any:
+        if self.reddit_auth is not None:
+            from .oauth import oauth_url
+            url = oauth_url(url)
         if url in self.memory:
             self.cache_hits += 1
             return self.memory[url]
@@ -155,16 +166,26 @@ class Client:
             raise FetchError("offline mode: response is not cached for %s" % url)
 
         host = urllib.parse.urlsplit(url).netloc
+        authenticated = self.reddit_auth is not None and url.startswith("https://oauth.reddit.com/")
+        refreshed = False
         last_error = "request failed"
-        for attempt in range(3):
+        attempt = -1
+        skip_increment = False
+        while True:
+            if not skip_increment:
+                attempt += 1
+            skip_increment = False
+            if attempt >= 3:
+                break
+            headers_out = {"User-Agent": self.user_agent, "Accept": "application/json"}
+            if authenticated:
+                headers_out["Authorization"] = "Bearer " + self.reddit_auth.access_token(self)
             self._throttle(host)
-            request = urllib.request.Request(
-                url,
-                headers={"User-Agent": self.user_agent, "Accept": "application/json"},
-            )
+            request = urllib.request.Request(url, headers=headers_out)
             try:
                 self.requests += 1
-                with self.opener(request, timeout=self.timeout) as response:
+                opener = (lambda req, timeout: self.open_secure(req)) if authenticated else self.opener
+                with opener(request, timeout=self.timeout) as response:
                     raw = response.read(MAX_RESPONSE + 1)
                     headers = response.headers
                 if len(raw) > MAX_RESPONSE:
@@ -195,6 +216,11 @@ class Client:
                 code = exc.code
                 headers = exc.headers or {}
                 exc.close()
+                if code == 401 and authenticated and not refreshed:
+                    refreshed = True
+                    self.reddit_auth.token = None
+                    skip_increment = True
+                    continue
                 if code in (401, 403):
                     raise FetchError(
                         "%s returned HTTP %d; skipping further requests to this source. "

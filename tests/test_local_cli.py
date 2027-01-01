@@ -160,7 +160,7 @@ class CLITests(OfflineTest):
         self.assertIn("willingness-to-pay", out)
         code, out, _ = self.cli("--version")
         self.assertEqual(code, 0)
-        self.assertIn("0.1.0", out)
+        self.assertIn("0.2.0", out)
 
     def test_csv_formula_and_terminal_escape(self):
         record = {"id": "=1+1", "text": "Is there a tool for tracking invoices?", "url": "https://example.com"}

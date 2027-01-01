@@ -220,6 +220,19 @@ Requests send an identifying User-Agent and are spaced at least 0.3 seconds apar
 
 **Reddit availability:** during a live check on December 31, 2026, Reddit's public search JSON returned HTTP 403 to the build environment, while Hacker News worked normally. Reddit may also refuse requests from other environments. Export or save the discussions and pass the files to demand-radar instead. The tool does not attempt to bypass access restrictions.
 
+### Optional Reddit OAuth
+
+To use Reddit's official authenticated API, create your own Reddit application at [Reddit app preferences](https://www.reddit.com/prefs/apps) and set its credentials in the environment:
+
+```sh
+export REDDIT_CLIENT_ID="your-client-id"
+export REDDIT_CLIENT_SECRET="your-client-secret"
+export DEMAND_RADAR_USER_AGENT="python:demand-radar:0.2.0 (by /u/your-reddit-username)"
+demand-radar --source reddit --subreddit smallbusiness --reddit-oauth
+```
+
+This uses the application-only client credentials flow for read-only requests to `oauth.reddit.com`, for both searches and comments. It is enabled only by `--reddit-oauth`. Credentials and access tokens stay in memory; only discussion responses are cached, separately from public Reddit responses. Authenticated requests do not follow redirects. If Reddit rejects an access token with HTTP 401, the tool requests a new token once. It never falls back to the public endpoint after an authentication failure. Offline mode reuses cached authenticated responses without requiring credentials unless the response is missing from cache.
+
 Responses are cached for 24 hours in `$XDG_CACHE_HOME/demand-radar` (if XDG_CACHE_HOME is an absolute path), otherwise `~/.cache/demand-radar`. HN date filters are rounded down to the hour on the server to improve cache reuse; exact date filtering is applied locally. Local input alone never uses the network or cache.
 
 ## Options
@@ -256,6 +269,7 @@ Responses are cached for 24 hours in `$XDG_CACHE_HOME/demand-radar` (if XDG_CACH
 | `--offline` | Never access the network; use cached responses even if expired. |
 | `--delay SECONDS` | Minimum delay between requests to the same host. Use a lower value only if the service permits it. |
 | `--timeout SECONDS` | HTTP timeout; default 20. |
+| `--reddit-oauth` | Use Reddit OAuth with `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET` from the environment. |
 | `--user-agent TEXT` | Custom User-Agent; also configurable with `DEMAND_RADAR_USER_AGENT`. |
 | `-l, --language LANG` | Detection languages: `en`, `es`, `fr`, `de`, `pt`, or `all`. Repeatable or comma-separated; default `en`. |
 | `--patterns FILE` | JSON file with custom detection patterns, disabled patterns and exclusions. |
