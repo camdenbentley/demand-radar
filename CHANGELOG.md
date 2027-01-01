@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- Add optional Spanish, French, German and Portuguese detection, and custom pattern configuration with `--patterns`.
+
 - Add `--compare`, `--save-report` and `--only-changes` to track new, growing and absent demand between reports.
 
 ## 0.1.0 - 2026-12-31

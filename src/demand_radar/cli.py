@@ -13,6 +13,7 @@ from . import __version__
 from .analysis import deduplicate, run
 from .compare import compare_reports, load_report, visible_report
 from .detect import CATEGORIES, PATTERNS
+from .detector import load_detector
 from .fetch import DEFAULT_USER_AGENT, Client, Collector, default_cache_dir, normalize_subreddit
 from .local import load
 from .models import InputError, Item, parse_date, parse_since
@@ -101,6 +102,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--compare", metavar="FILE", help="compare with a previous JSON report to show new, growing, changed and unseen opportunities")
     p.add_argument("--save-report", metavar="FILE", help="save the current report as JSON for a later --compare; may use the same file as --compare")
     p.add_argument("--only-changes", action="store_true", help="with --compare, hide unchanged opportunities in table, Markdown or CSV output")
+    p.add_argument("-l", "--language", action="append", default=[], metavar="LANG", help="detection languages: en, es, fr, de, pt, or all; repeatable or comma-separated (default: en)")
+    p.add_argument("--patterns", metavar="FILE", help="JSON file with custom detection patterns, disabled patterns and exclusions")
     p.add_argument("--list-patterns", action="store_true", help="list detection patterns and exit")
     return p
 
@@ -152,6 +155,8 @@ def check_destinations(args: argparse.Namespace) -> None:
     destinations = [d for d in (args.output, args.save_items, args.save_report) if d and d != "-"]
     resolved = [Path(d).resolve() for d in destinations]
     inputs = {Path(f).resolve() for f in args.files if f != "-"}
+    if args.patterns is not None:
+        inputs.add(Path(args.patterns).resolve())
     for dest in resolved:
         if dest in inputs:
             raise InputError("output file would overwrite an input file: %s" % dest)
@@ -178,11 +183,12 @@ def check_destinations(args: argparse.Namespace) -> None:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.list_patterns:
-        for pattern in PATTERNS:
-            print("%-20s %s" % (pattern.category, pattern.id))
-        return 0
     try:
+        detector = load_detector(args.language, args.patterns) if args.language or args.patterns is not None else None
+        if args.list_patterns:
+            for pattern in (PATTERNS if detector is None else detector.patterns):
+                print("%-20s %s" % (pattern.category, pattern.id))
+            return 0
         if args.half_life <= 0:
             raise InputError("--half-life must be greater than zero")
         if args.timeout <= 0:
@@ -243,12 +249,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                 user_agent=user_agent,
                 timeout=args.timeout,
             )
+            phrases = args.phrase
+            if detector is not None and not phrases:
+                phrases = detector.search_phrases
+                if not phrases and not args.query:
+                    raise InputError("custom regex patterns need a search phrase, --phrase or --query for online searches")
             collector = Collector(
+                detector=detector,
                 client=client,
                 sources=sources,
                 now=now,
                 queries=args.query,
-                phrases=args.phrase,
+                phrases=phrases,
                 subreddits=subreddits,
                 since=since,
                 pages=args.pages,
@@ -272,6 +284,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             clustering=not args.no_cluster,
             limit=args.limit,
             keep_hn_with_subreddits="hn" in sources,
+            detector=detector,
         )
         undated = report["stats"]["undated_excluded"]
         if undated:

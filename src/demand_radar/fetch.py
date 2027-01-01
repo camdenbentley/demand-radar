@@ -254,6 +254,7 @@ class Collector:
         pages: int = 1,
         fetch_limit: int = 30,
         comment_threads: int = 5,
+        detector: Optional[Any] = None,
     ):
         self.client = client
         self.sources = sources
@@ -265,6 +266,7 @@ class Collector:
         self.pages = pages
         self.fetch_limit = fetch_limit
         self.comment_threads = comment_threads
+        self.detector = detector
         self.warnings: List[str] = []
         self.blocked: Set[str] = set()
         self.successes = 0
@@ -381,7 +383,8 @@ class Collector:
             if item.id not in seen:
                 seen.add(item.id)
                 unique.append(item)
-                if item.comments > 0 and detect(item.text, item.title):
+                detector = detect if self.detector is None else self.detector.detect
+                if item.comments > 0 and detector(item.text, item.title):
                     if self.since is None or item.created is None or item.created >= self.since:
                         candidates.append(item)
         # Prioritize recent, engaged candidate discussions.

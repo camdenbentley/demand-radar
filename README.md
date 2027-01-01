@@ -124,7 +124,7 @@ Only text or a title is required. All other fields are optional:
 
 ### Detection
 
-A curated library of English phrase patterns assigns matches to four categories:
+A curated library of English phrase patterns assigns matches to four categories (see below for other languages and custom patterns):
 
 - `willingness-to-pay`: "I'd pay for", "willing to pay for"
 - `request`: "is there a tool", "I wish there was", "someone should build"
@@ -179,6 +179,37 @@ Use the same sources and filters for both runs and a high `--limit` (the default
 
 `--save-report FILE` saves the current report as JSON regardless of `--format`, and writes it atomically. The previous report is otherwise protected from being overwritten. If online collection reports warnings, the snapshot is not replaced. `--only-changes` does not remove unchanged opportunities from the saved snapshot.
 
+## Languages and custom patterns
+
+Detection uses English by default. Enable Spanish, French, German or Portuguese with `--language`:
+
+```sh
+demand-radar examples/multilingual.jsonl --language all
+demand-radar examples/multilingual.jsonl --language en,es,fr --patterns examples/patterns.json
+demand-radar --source hn --language es --query facturas
+demand-radar --language de --patterns examples/patterns.json --list-patterns
+```
+
+Repeat `--language` or separate languages with commas. The selected languages replace the default; include `en` to keep English alongside other languages. `all` enables all five. Language selection is not automatic language detection. Clustering still compares words within the original text and does not translate between languages.
+
+A custom pattern file can add literal phrases or Python regular expressions, disable built-in patterns, and exclude posts:
+
+```json
+{
+  "patterns": [
+    {"id": "shopify-integration", "category": "request", "phrase": "how can I connect", "search": "how can I connect Shopify"},
+    {"id": "inventory-desync", "category": "complaint", "regex": "\\binventory\\b.{0,40}\\bout of sync\\b", "extract": "whole", "search": "inventory out of sync"}
+  ],
+  "disabled": ["tedious"],
+  "exclude": ["hiring a developer"],
+  "replace_builtin": false
+}
+```
+
+See `examples/patterns.json`. Each custom pattern needs a unique `id`, a `category`, and exactly one of `phrase` or `regex`. Matching is case-insensitive. Literal phrases match whole words and allow flexible whitespace. `extract` is `after` (text following the match, with fallback to the sentence) or `whole` (the entire sentence). `exclude` contains literal phrases; any matching post is removed. Set `replace_builtin` to `true` to use only custom patterns. Use regular expressions only from trusted configuration files, because complex expressions can take a long time to run.
+
+Online searches add three search phrases per additional language, the custom literal phrases, and any explicit `search` values. Each search phrase makes additional requests, so choose fewer languages or use `--query` to reduce requests. `--phrase` and `--query` keep their existing precedence over these defaults. An online search using only custom regular expressions needs `search`, `--phrase`, or `--query`.
+
 ## Online sources and caching
 
 By default, online searches use six demand phrases. `--query` searches for a topic instead and keeps posts containing all of its words. `--phrase` replaces the default search phrases. Hacker News uses the public [Algolia API](https://hn.algolia.com/api). Reddit uses public search and comment JSON endpoints.
@@ -226,6 +257,8 @@ Responses are cached for 24 hours in `$XDG_CACHE_HOME/demand-radar` (if XDG_CACH
 | `--delay SECONDS` | Minimum delay between requests to the same host. Use a lower value only if the service permits it. |
 | `--timeout SECONDS` | HTTP timeout; default 20. |
 | `--user-agent TEXT` | Custom User-Agent; also configurable with `DEMAND_RADAR_USER_AGENT`. |
+| `-l, --language LANG` | Detection languages: `en`, `es`, `fr`, `de`, `pt`, or `all`. Repeatable or comma-separated; default `en`. |
+| `--patterns FILE` | JSON file with custom detection patterns, disabled patterns and exclusions. |
 | `--list-patterns` | List detection patterns and exit. |
 | `--version` | Show the version. |
 
@@ -246,6 +279,19 @@ from demand_radar.report import render
 items = load(str(Path("examples/discussions.jsonl")))
 report = run(items, now=parse_date("2026-12-31"))
 print(render(report, "markdown"))
+```
+
+For multilingual or custom detection from Python, pass a detector to `run`:
+
+```python
+from demand_radar.analysis import run
+from demand_radar.detector import load_detector
+from demand_radar.local import load
+from demand_radar.models import parse_date
+
+detector = load_detector(["es", "fr", "de", "pt"], "examples/patterns.json")
+report = run(load("examples/multilingual.jsonl"), now=parse_date("2026-12-31"), detector=detector)
+print(len(report["clusters"]))
 ```
 
 ## Contributing

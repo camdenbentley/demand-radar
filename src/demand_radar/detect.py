@@ -174,7 +174,7 @@ def exclusion_reason(text: str, title: str = "") -> str:
     return ""
 
 
-def analyze(text: str, title: str = "") -> Tuple[Optional[Detection], str]:
+def analyze(text: str, title: str = "", detector=None) -> Tuple[Optional[Detection], str]:
     reason = exclusion_reason(text, title)
     if reason:
         return None, reason
@@ -185,19 +185,25 @@ def analyze(text: str, title: str = "") -> Tuple[Optional[Detection], str]:
     quotes: List[Tuple[str, str]] = []
     filtered = ""
 
+    compiled = COMPILED if detector is None else detector.compiled
     segments = split_sentences(title) + split_sentences(text)
     for sentence in segments:
         if FALSE_POSITIVE.search(sentence):
-            if any(rx.search(sentence) for _, rx in COMPILED):
+            if any(rx.search(sentence) for _, rx in compiled):
                 filtered = "negated or historical statement"
             continue
         matches = []
-        for p, rx in COMPILED:
+        for p, rx in compiled:
             m = rx.search(sentence)
             if not m:
                 continue
+            if detector is not None and m.start() == m.end():
+                m = next((candidate for candidate in rx.finditer(sentence) if candidate.end() > candidate.start()), None)
+                if m is None:
+                    continue
             before = sentence[:m.start()]
-            if NEGATIVE_BEFORE.search(before):
+            translated = detector is not None and detector.multilingual and p.id.split("-", 1)[0] in ("es", "fr", "de", "pt")
+            if NEGATIVE_BEFORE.search(before) or (translated and detector.negation.search(before)):
                 filtered = "negated or historical statement"
                 continue
             if p.id == "why-no-tool":
@@ -216,6 +222,11 @@ def analyze(text: str, title: str = "") -> Tuple[Optional[Detection], str]:
                 patterns.append(p.id)
         primary_p, primary_m = matches[0]
         phrase = extract_phrase(sentence, primary_m, primary_p.extract)
+        if detector is not None and primary_p.extract == "after" and primary_p.id.split("-", 1)[0] in ("es", "fr", "de", "pt"):
+            if phrase != shorten(sentence.strip(" " + chr(34) + "'“”?!.,:-"), 160):
+                phrase = re.sub(r"^(?:por|para|pour|für|pela|pelo|per)\s+", "", phrase, flags=re.I)
+                if primary_p.id == "de-would-pay-for":
+                    phrase = re.sub(r"\s+(?:bezahlen|zahlen)$", "", phrase, flags=re.I)
         if sentence not in [q[1] for q in quotes]:
             quotes.append((primary_p.category, sentence))
         if phrase and phrase.lower() not in [w[1].lower() for w in wants]:

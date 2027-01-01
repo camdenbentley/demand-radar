@@ -1,0 +1,29 @@
+{
+  "patterns": [
+    {
+      "id": "shopify-integration",
+      "category": "request",
+      "phrase": "how can I connect",
+      "search": "how can I connect Shopify"
+    },
+    {
+      "id": "inventory-desync",
+      "category": "complaint",
+      "regex": "\\binventory\\b.{0,40}\\bout of sync\\b",
+      "extract": "whole",
+      "search": "inventory out of sync"
+    },
+    {
+      "id": "spanish-orders",
+      "category": "request",
+      "phrase": "necesito sincronizar"
+    }
+  ],
+  "disabled": [
+    "tedious"
+  ],
+  "exclude": [
+    "hiring a developer"
+  ],
+  "replace_builtin": false
+}

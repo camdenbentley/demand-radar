@@ -238,6 +238,7 @@ def run(
     clustering: bool = True,
     limit: int = 20,
     keep_hn_with_subreddits: bool = False,
+    detector: Any = None,
 ) -> Dict[str, Any]:
     unique = deduplicate(items)
     by_key = {(item.source, item.id): item for item in unique}
@@ -278,7 +279,7 @@ def run(
                 continue
         if not query_match(item, queries or []):
             continue
-        detection, reason = analyze(item.text, item.title)
+        detection, reason = analyze(item.text, item.title) if detector is None else detector.analyze(item.text, item.title)
         if detection is None:
             if reason == "advertisement or self-promotion":
                 stats["filtered_advertisements"] += 1
