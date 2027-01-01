@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "demand-radar"
+version = "0.1.0"
+description = "Find and rank unmet tool and product demand in Hacker News, Reddit, and local discussion exports."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Camden Bentley" }]
+requires-python = ">=3.9"
+keywords = ["market-research", "product-ideas", "reddit", "hacker-news", "cli", "customer-discovery"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.13",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/camdenbentley/demand-radar"
+Issues = "https://github.com/camdenbentley/demand-radar/issues"
+
+[project.scripts]
+demand-radar = "demand_radar.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
